@@ -12,6 +12,7 @@ from .stats import (achieved_power, bootstrap_diff_ci, cuped, peeking_false_posi
 
 RAW = Path("data/raw/cookie_cats.csv")
 OUT = Path("results")
+SRM_ALERT_LEVEL = 0.01
 
 
 def cuped_demo(seed=7, n=20000, true_lift=0.4):
@@ -44,13 +45,20 @@ def main(df=None, write_readme=True):
 
     r1, r7 = res["retention_1"], res["retention_7"]
     sig7 = r7["p_value"] < 0.05
-    decision = ("Keep the gate at level 30." if sig7 and r7["diff"] < 0 else
-                "Move the gate to level 40." if sig7 else "No clear winner: keep level 30 (the current design).")
+    srm_flagged = res["srm_p"] < SRM_ALERT_LEVEL
+    if srm_flagged:
+        decision = "Hold the rollout and investigate the allocation imbalance. Retention estimates are exploratory."
+    elif sig7 and r7["diff"] > 0:
+        decision = "Move the gate to level 40."
+    elif sig7:
+        decision = "Keep the gate at level 30."
+    else:
+        decision = "No clear winner. Keep the existing gate at level 30."
     memo = f"""### Decision memo: Cookie Cats gate placement
 
 **Decision: {decision}**
 
-**Setup.** {len(a):,} players saw the gate at level 30, {len(b):,} at level 40. Sample-ratio check p = {res['srm_p']:.3f} ({'split looks healthy' if res['srm_p'] > 0.001 else 'SPLIT IS BROKEN, results not trustworthy'}).
+**Setup.** {len(a):,} players saw the gate at level 30, {len(b):,} at level 40. Sample-ratio check p = {res['srm_p']:.3f} ({'allocation imbalance flagged' if srm_flagged else 'no imbalance flagged'} at the {SRM_ALERT_LEVEL:.0%} alert threshold).
 
 | Metric | Gate 30 | Gate 40 | Difference (95% CI) | p-value |
 |---|---:|---:|---:|---:|
